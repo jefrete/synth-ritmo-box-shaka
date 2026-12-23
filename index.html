@@ -1,964 +1,186 @@
 <!doctype html>
-<html lang="es">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#050508">
-<title>CORTOCIRCUITO — cortá el bucle</title>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SHAKA Dark Synth</title>
 <style>
-:root{--bg:#050508;--cy:#00f0ff;--gr:#39ff14;--am:#ffaa00;--tx:#eaf6ff;--mut:#9fb3c2}
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
-canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-:focus-visible{outline:3px solid var(--am);outline-offset:3px}
-[hidden]{display:none!important}
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0 auto;max-width:980px;padding:12px;background:#120622;color:#f3e8ff;font:13px system-ui,sans-serif}
+h1{margin:4px 0;font:italic 900 30px system-ui;color:#ff2bd6;text-shadow:3px 3px 0 #00e5ff55}
+canvas{width:100%;height:170px;border:2px solid #ff2bd6;display:block;background:#0c0418}
+.f{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+button,select{font:inherit;color:#f3e8ff;background:#33185a;border:0;border-radius:4px;padding:7px 10px;cursor:pointer}
+.on{background:#ff2bd6!important;color:#120622}
+.sc{overflow-x:auto}.r{display:grid;grid-template-columns:78px 36px 70px repeat(16,minmax(24px,1fr));gap:3px;margin-bottom:4px;min-width:660px}
+.r button{padding:0;height:30px}.r input{width:70px}
+.s:nth-child(4n){background:#442477}.s.v{background:#00e5ff;color:#120622}.s.now{outline:2px solid #fff}
+input[type=range]{accent-color:#00e5ff}
+#keys{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}#keys button{height:76px;touch-action:none}
+</style></head><body>
+<h1>SHAKA DARK SYNTH</h1>
+<canvas id="cv" width="960" height="170" aria-label="Visor outrun"></canvas>
+<div class="f"><button id="play">Tocar</button><select id="est" aria-label="Estilo"></select><label>Tempo <input id="bpm" type="number" min="40" max="220" style="width:64px"></label>
+<select id="caja" aria-label="Caja de ritmos"></select><button id="all">Azar total</button><button id="sum">Sumar capas solas</button></div>
+<div class="sc" id="grid"></div>
+<div class="f"><label>Fill cada <select id="fc"><option value="0">nunca</option><option>2</option><option selected>4</option><option>8</option></select> compases</label>
+<select id="ft" aria-label="Tipo de fill"><option>Toms</option><option>Redoble</option><option>Trap</option><option>Arpegio 8 bits</option><option>Azar</option></select><button id="fy">Fill ya</button></div>
+<div class="f"><label>Filtro <input id="cut" type="range" min="300" max="12000" value="9000"></label><label>Eco <input id="dly" type="range" min="0" max="60" value="15"></label><label>Sala <input id="rv" type="range" min="0" max="100" value="25"></label><label>Volumen <input id="vol" type="range" min="0" max="100" value="70"></label></div>
+<div class="f"><label>Sonido del teclado <select id="snd"></select></label><button id="midi">Conectar MIDI</button><button id="save">Guardar</button><button id="load">Cargar</button><span id="msg" role="status">Teclado: A a Ñ. Z / X cambian la octava.</span></div>
+<div id="keys"></div>
+<script>
+const $=i=>document.getElementById(i),rnd=a=>a[Math.random()*a.length|0],say=m=>$('msg').textContent=m;
+// onda1, onda2, desafinación, filtro, resonancia, ataque, relajación
+const SON={'Darksynth bajo':['sawtooth','square',12,700,7,.004,.08],'Supersaw':['sawtooth','sawtooth',22,4500,1,.02,.3],
+'Metal Vangelis':['sawtooth','sawtooth',10,1600,3,.2,1.2],'Pad':['triangle','sawtooth',9,1800,1,.5,1],
+'Acid':['sawtooth','square',3,1100,14,.004,.1],'Pluck':['triangle','square',6,2600,3,.002,.15],
+'Chip 8 bits':['square','square',0,12000,0,.002,.03],'FM 16 bits':['sine','triangle',1200,6000,1,.005,.15]};
+// bombo [f0,f1,largo], caja [filtro,largo], hat [filtro,largo]
+const CAJ={'TR-808':[[120,42,.7],[1500,.16],[8000,.05]],'TR-909':[[200,48,.4],[2000,.22],[7500,.08]],'LinnDrum':[[140,55,.25],[1200,.18],[6000,.05]],
+'DMX':[[130,50,.32],[900,.2],[5500,.07]],'SP-1200':[[150,50,.3],[800,.17],[4500,.06]],'MPC 60':[[145,46,.38],[1600,.2],[6800,.06]],'Gated 80s':[[150,45,.4],[900,.4],[7000,.05]],'8 bits':[[260,40,.15],[3000,.09],[10000,.025]]};
+const ESC={men:[0,2,3,5,7,8,10],fri:[0,1,3,5,7,8,10],dor:[0,2,3,5,7,9,10],may:[0,2,4,5,7,9,11],lid:[0,2,4,6,7,9,11],arm:[0,2,3,5,7,8,11]};
+// tempo, escala, caja, bajo, acordes, melodía, bombo, caja, palmas, hat, línea de bajo, progresión
+const EST={
+'Darksynth':[108,'fri','Gated 80s',0,1,4,'x...x...x...x...','....x.......x...','','x.x.x.x.x.x.x.x.','1111111111118111',[0,0,1,6]],
+'Synthwave':[100,'men','LinnDrum',0,3,1,'x.......x.x.....','....x.......x...','','x.x.x.x.x.x.x.x.','1.1.1.1.1.1.1.1.',[0,5,2,6]],
+'Outrun':[118,'dor','Gated 80s',0,1,1,'x...x...x...x...','....x.......x...','............x...','..x...x...x...x.','1.811.811.811.81',[0,5,3,4]],
+'Arcade 8 bits':[140,'may','8 bits',6,6,6,'x.....x.x.......','....x.......x...','','x.x.x.x.x.x.x.x.','1.8.1.8.1.8.5.8.',[0,3,4,0]],
+'Consola 16 bits':[128,'arm','MPC 60',5,7,7,'x..x....x.x.....','....x.......x..x','','x.xxx.xxx.xxx.xx','1..1..5.1..1..8.',[0,5,3,4]],
+'Vangelis':[72,'lid','LinnDrum',3,2,2,'x.......x.......','','','','1...............',[0,1,5,3]],
+'French house':[122,'dor','TR-909',4,1,5,'x...x...x...x...','','....x.......x...','..x...x...x...x.','..1..1.8..1..5.8',[0,3,6,2]]};
+const N=['Bombo','Caja','Palmas','Hi-hat','Bajo','Acordes','Melodía'];
+let pat=N.map(()=>Array(16).fill(0)),on=N.map((_,i)=>i===0),vol=N.map(()=>80),prog,esc,snd=[0,1,4],oct=4,root=0;
+let ac,out,filt,bus,pump,dsend,dl,rsend,an,noise,timer,step=0,next=0,bar=0,sumar=false,ya=false,filling=false,tipo;
+const hz=m=>440*2**((m-69)/12),nota=(o,g)=>{const s=ESC[esc];return 12*o+root+s[g%7]+12*(g/7|0)};
 
-/* barra superior / red de seguridad */
-#top{position:fixed;top:0;left:0;right:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:max(8px,env(safe-area-inset-top)) 12px 18px;background:linear-gradient(var(--bg) 55%,transparent)}
-.brand{font-weight:900;letter-spacing:.18em;font-size:12px;color:var(--cy)}
-.tools{display:flex;gap:8px;align-items:center}
-.ico{width:44px;height:44px;border-radius:12px;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:var(--tx);font-size:20px;cursor:pointer}
-.ico[aria-pressed=false]{opacity:.5}
-.help{min-height:44px;padding:8px 12px;border-radius:12px;border:0;background:var(--am);color:#1a1000;font-family:inherit;font-weight:800;font-size:12px;line-height:1.15;letter-spacing:.03em;cursor:pointer;max-width:150px}
-
-/* secciones */
-.sec{position:absolute;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;gap:14px;padding:84px 16px max(20px,env(safe-area-inset-bottom));pointer-events:none}
-.sec.on{display:flex}
-.sec.center{justify-content:center}
-.sec button,.sec a{pointer-events:auto}
-.panel{background:rgba(5,5,8,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-radius:16px;padding:12px 16px;max-width:min(92vw,640px);text-align:center}
-h1,h2{margin:0 0 6px;line-height:1.15}
-h1{font-size:clamp(26px,6vw,44px);font-weight:900}
-h2{font-size:clamp(22px,5vw,32px);font-weight:800}
-p{margin:6px 0;line-height:1.4}
-.mut{color:var(--mut);font-size:14px}
-.tag{font-size:12px;letter-spacing:.16em;color:var(--cy);font-weight:800}
-.warn{color:var(--am);font-size:14px}
-.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-.stack{display:flex;flex-direction:column;gap:12px;width:min(92vw,520px)}
-
-.btn{font-family:inherit;font-weight:800;letter-spacing:.04em;font-size:16px;color:#031014;background:var(--cy);border:0;border-radius:16px;padding:16px 22px;min-height:60px;cursor:pointer;box-shadow:0 0 28px rgba(0,240,255,.35);transition:transform .12s,box-shadow .2s}
-.btn:hover{transform:scale(1.02)}
-.btn:active{transform:scale(.98)}
-.btn.alt{background:rgba(255,255,255,.07);color:var(--tx);border:2px solid rgba(255,255,255,.25);box-shadow:none}
-.btn.green{background:var(--gr);box-shadow:0 0 28px rgba(57,255,20,.3)}
-.btn.amber{background:var(--am);box-shadow:0 0 28px rgba(255,170,0,.3)}
-.btn.small{min-height:48px;font-size:14px;padding:10px 16px}
-.btn.mob{text-align:left}
-.btn.mob b{display:block;font-size:17px}
-.btn.mob span{display:block;font-weight:500;font-size:13px;opacity:.85;margin-top:2px}
-
-/* frases en perspectiva Z */
-#phraseWrap{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;perspective:700px;pointer-events:none}
-.phrase{font-weight:900;font-size:clamp(28px,7vw,72px);text-align:center;padding:0 20px;max-width:900px;text-shadow:0 0 28px rgba(0,240,255,.6);animation:zin var(--d,2.6s) cubic-bezier(.2,.7,.3,1) forwards}
-@keyframes zin{0%{transform:translateZ(-900px);opacity:0;filter:blur(8px)}25%{opacity:1;filter:blur(0)}80%{opacity:1}100%{transform:translateZ(260px);opacity:0}}
-.slot{text-align:center;font-weight:900;font-size:clamp(26px,6.5vw,60px);padding:0 20px;text-shadow:0 0 24px rgba(57,255,20,.55)}
-.slot small{display:block;font-size:clamp(12px,2.6vw,16px);letter-spacing:.2em;color:var(--cy);margin-bottom:8px}
-@media (prefers-reduced-motion:reduce){.phrase{animation:fadeonly var(--d,2.6s) ease forwards}@keyframes fadeonly{0%{opacity:0}20%{opacity:1}80%{opacity:1}100%{opacity:0}}}
-
-#skipIntro{display:none;position:fixed;z-index:25;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%)}
-body[data-phase=intro] #skipIntro{display:block}
-
-/* reto */
-#challenge{justify-content:space-between}
-#challenge .bottom{display:flex;flex-direction:column;align-items:center;gap:8px}
-.time{font-size:clamp(64px,16vw,120px);font-weight:900;line-height:1;text-shadow:0 0 30px rgba(0,240,255,.6);font-variant-numeric:tabular-nums}
-.cue{min-height:1.4em;font-size:clamp(18px,4vw,26px);font-weight:800;color:var(--gr);text-align:center;text-shadow:0 0 14px rgba(0,0,0,.9)}
-
-/* máquina principal */
-#main{justify-content:space-between}
-#main .mid{flex:1;display:flex;align-items:flex-end;padding-bottom:3vh}
-#main .bot{display:flex;flex-direction:column;align-items:center;gap:10px}
-.big{pointer-events:auto;font-family:inherit;font-weight:900;font-size:clamp(24px,6.5vw,40px);letter-spacing:.06em;color:#021014;border:0;border-radius:999px;padding:30px 28px;width:min(88vw,460px);background:linear-gradient(135deg,var(--cy),var(--gr));box-shadow:0 0 40px rgba(0,240,255,.5),0 0 90px rgba(57,255,20,.25);cursor:pointer;will-change:transform;transition:transform .15s ease-out;animation:bp 2.4s ease-in-out infinite}
-@keyframes bp{50%{box-shadow:0 0 60px rgba(0,240,255,.8),0 0 120px rgba(57,255,20,.4)}}
-@media (prefers-reduced-motion:reduce){.big{animation:none}}
-#energyRow .btn{min-height:44px;width:44px;padding:0;border-radius:12px}
-#energyRow .btn.sel{background:var(--gr);color:#031014}
-
-/* diálogo de ayuda */
-dialog{background:#0b0f14;color:var(--tx);border:2px solid var(--am);border-radius:18px;max-width:min(92vw,560px);max-height:88vh;overflow:auto;padding:20px}
-dialog::backdrop{background:rgba(0,0,0,.72)}
-dialog h2{color:var(--am)}
-.lines{list-style:none;margin:12px 0;padding:0;display:flex;flex-direction:column;gap:10px}
-.lines li{background:rgba(255,255,255,.05);border-radius:12px;padding:10px 12px}
-.lines b{display:block}
-.lines a{color:var(--cy);font-weight:800;font-size:18px;text-decoration:none}
-.lines a:hover{text-decoration:underline}
-
-#fatal{position:fixed;z-index:40;left:16px;right:16px;top:90px;background:#2a0f0f;border:2px solid var(--am);border-radius:14px;padding:14px;text-align:center}
-</style>
-</head>
-<body data-phase="boot">
-<canvas id="c" aria-hidden="true"></canvas>
-<div id="live" class="sr" role="status" aria-live="polite"></div>
-<div id="phraseWrap" aria-hidden="true"></div>
-<div id="fatal" hidden></div>
-
-<header id="top">
-  <span class="brand">CORTOCIRCUITO</span>
-  <div class="tools">
-    <button id="btnSound" class="ico" aria-pressed="true" aria-label="Sonido activado" title="Sonido">🔊</button>
-    <button id="btnVoice" class="ico" aria-pressed="true" aria-label="Voz activada" title="Voz">🗣️</button>
-    <button id="btnHelp" class="help">HABLAR CON ALGUIEN AHORA</button>
-  </div>
-</header>
-
-<!-- INICIO -->
-<section id="start" class="sec center on">
-  <div class="panel">
-    <h1>CORTOCIRCUITO</h1>
-    <p>Cortá el bucle. Movimiento, sonido y retos de un minuto.</p>
-    <p class="mut">Movimiento suave, sin destellos. No es terapia ni reemplaza ayuda profesional: si estás en peligro, usá el botón de arriba en cualquier momento.</p>
-  </div>
-  <div class="stack">
-    <button id="btnEnter" class="btn">ENTRAR</button>
-    <button id="btnSilent" class="btn alt small">Entrar en silencio (sin sonido ni voz)</button>
-  </div>
-</section>
-
-<!-- SELECTOR DE MOVILIDAD -->
-<section id="select" class="sec center">
-  <div class="panel">
-    <h1>¿Cómo está tu cuerpo ahora?</h1>
-    <p class="mut">Hacé lo que tu cuerpo pueda. Parar siempre está bien.</p>
-  </div>
-  <div class="stack">
-    <button class="btn mob" data-mob="full"><b>MOVILIDAD COMPLETA</b><span>Flexiones, sentadillas, burpees</span></button>
-    <button class="btn mob green" data-mob="upper"><b>TREN SUPERIOR / SILLA</b><span>Flexiones inclinadas, tensión isométrica, golpes al aire</span></button>
-    <button class="btn mob amber" data-mob="min"><b>ENERGÍA MÍNIMA / EN EL PISO</b><span>Respiración rápida, apretar y soltar</span></button>
-  </div>
-  <button id="btnMic" class="btn alt small">🎤 Elegir con la voz</button>
-  <div id="selStatus" class="mut" role="status"></div>
-</section>
-
-<!-- RETO -->
-<section id="challenge" class="sec">
-  <div class="panel">
-    <div id="chTag" class="tag"></div>
-    <h2 id="chTitle"></h2>
-    <p id="chSay"></p>
-    <p id="chWarn" class="warn"></p>
-  </div>
-  <div class="bottom">
-    <div id="chTime" class="time" aria-hidden="true">45</div>
-    <div id="chCue" class="cue"></div>
-    <div id="gameHud" class="cue" hidden></div>
-    <div class="row">
-      <button id="btnStop" class="btn alt">PARAR</button>
-      <button id="btnSkip" class="btn alt">OTRO</button>
-    </div>
-  </div>
-</section>
-
-<!-- MÁQUINA PRINCIPAL -->
-<section id="main" class="sec">
-  <div class="panel"><h2 id="mainMsg"></h2><div id="mainStats" class="mut"></div></div>
-  <div class="mid"><button id="bigBtn" class="big">DAME OTRO RETO</button></div>
-  <div class="bot">
-    <div id="energyBox" hidden>
-      <div class="mut" style="text-align:center;margin-bottom:6px">¿Cómo está tu energía ahora? (opcional)</div>
-      <div class="row" id="energyRow"></div>
-    </div>
-    <button id="btnMode" class="btn alt small"></button>
-  </div>
-</section>
-
-<button id="skipIntro" class="btn alt small">Saltar intro</button>
-
-<!-- AYUDA -->
-<dialog id="help" aria-labelledby="helpTitle">
-  <h2 id="helpTitle">Hablar con alguien ahora</h2>
-  <p>No tenés que atravesar esto solo/a. Podés llamar o escribir ahora mismo a una línea de ayuda.</p>
-  <ul class="lines">
-    <li><b>Argentina — Centro de Asistencia al Suicida</b><a href="tel:135">Llamar al 135</a> <span class="mut">(CABA y GBA)</span><br><a href="tel:+541152751135">(011) 5275-1135</a> <span class="mut">(desde el resto del país)</span></li>
-    <li><b>Estados Unidos — 988 Lifeline</b><a href="tel:988">Llamar al 988</a> · <a href="sms:988">Mensaje al 988</a><br><a href="https://988lifeline.org/chat/" target="_blank" rel="noopener">Chat en línea</a></li>
-    <li><b>España — Línea 024</b><a href="tel:024">Llamar al 024</a></li>
-    <li><b>México — Línea de la Vida</b><a href="tel:8009112000">800 911 2000</a></li>
-    <li><b>Chile — Prevención del suicidio</b><a href="tel:*4141">*4141</a></li>
-    <li><b>Otro país</b><a href="https://findahelpline.com" target="_blank" rel="noopener">findahelpline.com</a> <span class="mut">(buscá tu país)</span></li>
-  </ul>
-  <p><b>Si estás en peligro inmediato</b>, llamá a emergencias: 911 (Argentina, EE. UU.) o 112 (España). Si podés, avisale ahora a alguien cercano.</p>
-  <form method="dialog"><button class="btn" style="width:100%">Volver</button></form>
-</dialog>
-
-<!-- BASE DE EJERCICIOS (extensible: agregá objetos acá o creá un exercises.json al lado de este archivo) -->
-<script type="application/json" id="exercises-data">
-[
-{"id":"fis-sentadillas","cat":"fisiologia","title":"Sentadillas explosivas","mob":["full"],"dur":40,"say":"Pies al ancho de los hombros. Bajá y subí rápido, sin pensar. Contá en voz alta."},
-{"id":"fis-burpees","cat":"fisiologia","title":"Burpees a tu ritmo","mob":["full"],"dur":40,"say":"Abajo, plancha, arriba. Si es mucho, hacelos sin salto. A tu ritmo, pero sin parar."},
-{"id":"fis-poder","cat":"fisiologia","title":"Postura de poder","mob":["full","upper","min"],"dur":45,"say":"Pecho abierto, brazos en V hacia arriba, mentón alto. De pie o sentado. Respirá y ocupá espacio."},
-{"id":"fis-flexiones","cat":"fisiologia","title":"Flexiones inclinadas","mob":["full","upper"],"dur":40,"say":"Manos sobre una pared, mesa o respaldo firme. Bajá el pecho y empujá. Ritmo parejo."},
-{"id":"fis-golpes","cat":"fisiologia","title":"Golpes al aire","mob":["full","upper"],"dur":40,"say":"Golpes rápidos al aire, alternando brazos. Podés hacerlo sentado. Exhalá con cada golpe."},
-{"id":"fis-isometrica","cat":"fisiologia","title":"Apretar y soltar","mob":["upper","min"],"dur":40,"say":"Apretá todo: puños, brazos, abdomen. Al máximo, diez segundos. Soltá de golpe. Repetí.","warn":"Si algo duele, aflojá. Parar está bien."},
-{"id":"fis-agua","cat":"fisiologia","title":"Agua fría","mob":["full","upper"],"dur":30,"say":"Mojate la cara y las muñecas con agua fría. Sentí el cambio en la piel. Si no podés ahora, apretá algo frío con las manos."},
-{"id":"fis-sacudida","cat":"fisiologia","title":"Sacudida total","mob":["full"],"dur":30,"say":"Sacudí manos, brazos, piernas y hombros. Como si te sacaras el polvo de encima."},
-{"id":"neu-punto","cat":"neuro","title":"Seguí el punto","dur":45,"dot":true,"say":"Seguí el punto verde solo con los ojos. La cabeza quieta. Respirá lento."},
-{"id":"neu-543","cat":"neuro","title":"Cinco, cuatro, tres, dos, uno","dur":45,"say":"Nombrá en voz alta cinco cosas que ves, cuatro que podés tocar, tres que oís, dos que olés y una que saboreás."},
-{"id":"neu-sietes","cat":"neuro","title":"De siete en siete","dur":45,"say":"Contá hacia atrás desde cien, de a siete. Si te perdés, empezá de nuevo sin enojarte."},
-{"id":"neu-nodos","cat":"neuro","type":"game","title":"Atrapá los nodos","dur":30,"say":"Mové el dedo o el mouse. Atrapá los nodos verdes y esquivá los bloques ámbar. Con teclado, usá las flechas."},
-{"id":"res-suspiro","cat":"respiracion","title":"Suspiro fisiológico","dur":45,"breath":[3,0,6,0],"say":"Inhalá por la nariz y sumá un sorbito más de aire. Soltá todo despacio por la boca."},
-{"id":"res-coherencia","cat":"respiracion","title":"Coherencia cardíaca","dur":60,"breath":[5,0,5,0],"say":"Inhalá cinco segundos, exhalá cinco. Seguí el núcleo: se expande y se contrae."},
-{"id":"res-rapida","cat":"respiracion","title":"Respiración rápida","mob":["min"],"dur":30,"breath":[1,0,1,0],"say":"Sentado o acostado: respiraciones cortas y rápidas por la nariz, con el abdomen. Después exhalá largo y soltá.","warn":"Solo sentado o acostado. Nunca en el agua ni manejando. Si te mareás, parás y respirás normal."},
-{"id":"res-pausa","cat":"respiracion","title":"Exhalación larga con pausa","mob":["upper","min"],"dur":50,"breath":[4,0,6,3],"say":"Inhalá cuatro, exhalá largo seis y quedate vacío tres segundos. Sin forzar.","warn":"Si sentís mareo o angustia, volvé a respirar normal."},
-{"id":"con-baile","cat":"conducta","title":"Baile ridículo","mob":["full"],"dur":30,"say":"Bailá lo más ridículo que puedas. Nadie te mira. Seguí el pulso."},
-{"id":"con-lugar","cat":"conducta","title":"Cambio de lugar","mob":["full","upper"],"dur":40,"say":"Levantate y andá a otra habitación o a una ventana. Abrila. Mirá lo más lejos que puedas."},
-{"id":"con-manos","cat":"conducta","title":"Manos calientes","mob":["upper","min"],"dur":30,"say":"Frotá las manos fuerte diez segundos. Después apoyalas sobre los ojos cerrados. Sentí el calor."},
-{"id":"con-pato","cat":"conducta","title":"Pato gigante","dur":30,"say":"Decí en voz alta tres usos para un pato gigante. Cuanto más ridículos, mejor."},
-{"id":"con-orden","cat":"conducta","title":"Diez cosas","mob":["full","upper"],"dur":45,"say":"Agarrá diez objetos fuera de lugar y llevalos a donde van. Contalos en voz alta."},
-{"id":"est-controlo","cat":"estoicismo","title":"Lo que sí depende de mí","dur":45,"say":"Pensá una sola cosa que sí depende de vos en los próximos cinco minutos. Decila en voz alta. Después hacela."},
-{"id":"est-pensamiento","cat":"estoicismo","title":"Pensamiento, no hecho","dur":40,"say":"Decí en voz alta: esto es un pensamiento, no un hecho. Ahora nombrá un movimiento chiquito que podés hacer ya."},
-{"id":"est-obstaculo","cat":"estoicismo","title":"El obstáculo es el camino","dur":40,"say":"Nombrá en una frase lo que te pesa. Ahora, una acción de un minuto que lo mueva un milímetro."}
-]
-</script>
-
-<noscript><div id="fatal" style="display:block">Esta app necesita JavaScript.</div></noscript>
-
-<script type="module">
-/* =====================================================================
-   CORTOCIRCUITO — interruptor de estado
-   Three.js (WebGL) + Web Audio API + Web Speech API + localStorage
-   ===================================================================== */
-const $ = (s, r = document) => r.querySelector(s);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const lerp = (a, b, t) => a + (b - a) * t;
-const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const ALL = ['full', 'upper', 'min'];
-const CATS = {
-  fisiologia: 'Fisiología y activación',
-  neuro: 'Atención y neurociencia visual',
-  respiracion: 'Respiración y control autonómico',
-  conducta: 'Micro-acciones',
-  estoicismo: 'Estoicismo práctico'
-};
-const BPM = { fisiologia: [60, 110], neuro: [60, 90], conducta: [66, 100], estoicismo: [60, 68] };
-const FIRST = {
-  full:  { id: 'first-full',  cat: 'fisiologia', title: 'Sentadillas al pulso', dur: 45, dot: true, bpm: [60, 110],
-           say: 'Sentadillas al ritmo del pulso. Bajá y subí con el sonido. Los ojos, en el punto verde.' },
-  upper: { id: 'first-upper', cat: 'fisiologia', title: 'Golpes al aire', dur: 45, dot: true, bpm: [60, 110],
-           say: 'Golpes al aire con el pulso, sentado o parado. Los ojos, en el punto verde.' },
-  min:   { id: 'first-min',   cat: 'fisiologia', title: 'Apretar y soltar', dur: 45, dot: true, bpm: [60, 100],
-           say: 'Apretá puños, brazos y abdomen al máximo, diez segundos. Soltá. Repetí con el pulso. Los ojos, en el punto verde.',
-           warn: 'Si algo duele, aflojá. Parar está bien.' }
-};
-const MOB_NAMES = { full: 'Movilidad completa', upper: 'Tren superior / silla', min: 'Energía mínima / piso' };
-const COACH_MID = ['Mitad hecha. No pares ahora.', 'Seguí. El cuerpo ya está mandando.'];
-const COACH_LATE = ['Una más. Tu cerebro ya está cambiando de canal.', 'Últimos segundos. Vos podés.'];
-const rnd = arr => arr[Math.floor(Math.random() * arr.length)];
-
-/* ---------- persistencia ---------- */
-const KEY = 'cortocircuito.v1';
-const store = { streak: 0, lastDay: '', total: 0, sound: true, voice: true, mobility: null, energy: [], cats: {} };
-try { Object.assign(store, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} };
-const dayStr = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-function registerCompletion(ex) {
-  const today = dayStr();
-  if (store.lastDay !== today) {
-    const y = new Date(); y.setDate(y.getDate() - 1);
-    store.streak = store.lastDay === dayStr(y) ? store.streak + 1 : 1;
-    store.lastDay = today;
-  }
-  store.total++;
-  store.cats[ex.cat] = (store.cats[ex.cat] || 0) + 1;
-  save();
+function init(){
+  if(ac)return ac.resume();
+  ac=new(window.AudioContext||window.webkitAudioContext)();
+  const G=(v,d)=>{const g=ac.createGain();g.gain.value=v;if(d)g.connect(d);return g};
+  an=ac.createAnalyser();an.fftSize=128;an.connect(ac.destination);
+  const c=ac.createDynamicsCompressor();c.threshold.value=-10;c.ratio.value=8;c.connect(an);
+  out=G(.7,c);filt=ac.createBiquadFilter();filt.frequency.value=9000;filt.connect(out);
+  bus=G(1,filt);pump=G(1,bus);
+  dl=ac.createDelay(2);const fb=G(.35,dl);dl.connect(fb);dl.connect(bus);dsend=G(.15,dl);pump.connect(dsend);
+  const cv=ac.createConvolver(),ir=ac.createBuffer(2,ac.sampleRate*2,ac.sampleRate);
+  for(let k=0;k<2;k++)ir.getChannelData(k).forEach((_,i,d)=>d[i]=(Math.random()*2-1)*(1-i/d.length)**3);
+  cv.buffer=ir;cv.connect(filt);rsend=G(.25,cv);pump.connect(rsend);
+  noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);noise.getChannelData(0).forEach((_,i,d)=>d[i]=Math.random()*2-1);
+  mix();
 }
+function mix(){if(!ac)return;filt.frequency.value=+$('cut').value;dsend.gain.value=$('dly').value/100;rsend.gain.value=$('rv').value/100;out.gain.value=$('vol').value/100}
+['cut','dly','rv','vol'].forEach(i=>$(i).oninput=mix);
 
-/* ---------- ejercicios ---------- */
-const validEx = e => e && e.id && e.cat && e.title && e.say && e.dur > 0;
-let EXERCISES = [];
-try { EXERCISES = JSON.parse($('#exercises-data').textContent).filter(validEx); } catch (e) {}
-// Si servís la carpeta por http, un exercises.json al lado se suma a la base.
-fetch('exercises.json').then(r => r.ok ? r.json() : []).then(extra => {
-  if (Array.isArray(extra)) for (const e of extra) if (validEx(e) && !EXERCISES.some(x => x.id === e.id)) EXERCISES.push(e);
-}).catch(() => {});
-
-/* ---------- voz (Web Speech) ---------- */
-const Voice = {
-  on: store.voice, voice: null,
-  pick() {
-    if (!('speechSynthesis' in window)) return;
-    const vs = speechSynthesis.getVoices();
-    const order = ['es-AR', 'es-UY', 'es-MX', 'es-US', 'es-419', 'es-ES', 'es'];
-    for (const l of order) {
-      const v = vs.find(v => v.lang.replace('_', '-').toLowerCase() === l.toLowerCase());
-      if (v) { this.voice = v; return; }
+function synth(i,m,t,dur,v){
+  const[a,b,det,cut,q,at,rel]=Object.values(SON)[i],g=ac.createGain(),f=ac.createBiquadFilter();
+  f.Q.value=q;f.frequency.setValueAtTime(Math.min(15000,cut*3),t);f.frequency.setTargetAtTime(cut,t,.08);
+  f.connect(g);g.connect(pump);
+  const os=[[a,det>100?0:-det],[b,det]].map(([w,c])=>{const o=ac.createOscillator();o.type=w;o.frequency.value=hz(m);o.detune.value=c;o.connect(f);o.start(t);return o});
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+at);
+  const stop=w=>{g.gain.cancelScheduledValues(w);g.gain.setTargetAtTime(0,w,rel/4);os.forEach(o=>o.stop(w+rel*1.5))};
+  if(dur)stop(t+Math.max(dur,at));
+  return()=>stop(ac.currentTime);
+}
+function env(t,v,d){const g=ac.createGain();g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);g.connect(filt);return g}
+function tono(a,b,t,v,d){const o=ac.createOscillator();o.frequency.setValueAtTime(a,t);o.frequency.exponentialRampToValueAtTime(b,t+d*.6);o.connect(env(t,v,d));o.start(t);o.stop(t+d)}
+function ruido(t,v,d,type,fq){const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=noise;f.type=type;f.frequency.value=fq;s.connect(f);f.connect(env(t,v,d));s.start(t);s.stop(t+d)}
+function hit(k,t,v){
+  const[B,C,H]=CAJ[$('caja').value];
+  if(k===0){tono(B[0],B[1],t,.9*v,B[2]);pump.gain.setValueAtTime(.35,t);pump.gain.linearRampToValueAtTime(1,t+.22)}
+  else if(k===1){tono(220,160,t,.3*v,.12);ruido(t,.5*v,C[1],'highpass',C[0])}
+  else if(k===2)[0,.012,.024].forEach(x=>ruido(t+x,.35*v,x<.02?.03:.16,'bandpass',1300));
+  else ruido(t,.22*v,H[1],'highpass',H[0]);
+}
+function tick(){
+  if(next<ac.currentTime-.2)next=ac.currentTime+.05;
+  while(next<ac.currentTime+.1){
+    const d=15/Math.max(40,Math.min(220,+$('bpm').value||110)),s=step,t=next;
+    dl.delayTime.value=d*3;
+    if(s===0){bar++;if(sumar&&bar>1&&bar%4===1){const k=[3,4,1,5,6,2].find(k=>!on[k]);if(k){on[k]=true;draw()}}}
+    const g=prog[(bar-1)%4],every=+$('fc').value;
+    if(s===12&&(ya||(every&&bar%every===0))){filling=true;ya=false;tipo=$('ft').value;if(tipo==='Azar')tipo=rnd(['Toms','Redoble','Trap','Arpegio 8 bits'])}
+    for(let k=0;k<7;k++){
+      const x=pat[k][s],v=vol[k]/80;if(!on[k]||!x||(filling&&(k===1||k===2)))continue;
+      if(k<4)hit(k,t,v);
+      else if(k===4)synth(snd[0],nota(3,g+x-1),t,d*.9,.22*v);
+      else if(k===5)[0,2,4].forEach(n=>synth(snd[1],nota(4,g+n),t,d*14,.06*v));
+      else synth(snd[2],nota(5,x-1),t,d*1.2,.11*v);
     }
-    this.voice = vs.find(v => v.lang.toLowerCase().startsWith('es')) || null;
-  },
-  speak(text, interrupt = true) {
-    return new Promise(res => {
-      if (!this.on || !('speechSynthesis' in window)) return res();
-      try {
-        if (interrupt) speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = this.voice ? this.voice.lang : 'es-AR';
-        if (this.voice) u.voice = this.voice;
-        u.rate = 1.02; u.pitch = 0.95;
-        let done = false;
-        const fin = () => { if (!done) { done = true; res(); } };
-        u.onend = fin; u.onerror = fin;
-        setTimeout(fin, 2500 + text.length * 95);
-        speechSynthesis.speak(u);
-      } catch (e) { res(); }
-    });
-  },
-  stop() { try { speechSynthesis.cancel(); } catch (e) {} }
-};
-if ('speechSynthesis' in window) { speechSynthesis.onvoiceschanged = () => Voice.pick(); Voice.pick(); }
-function announce(t) { if (!Voice.on) $('#live').textContent = t; }
-
-/* ---------- audio (Web Audio API) ---------- */
-const Snd = {
-  ctx: null, master: null, pad: null, on: store.sound, bpm: 60, ramp: null, running: false,
-  next: 0, beatN: 0, tick: null, q: [],
-  init() {
-    if (this.ctx) return;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    this.ctx = new AC();
-    this.master = this.ctx.createGain();
-    this.master.gain.value = this.on ? 0.55 : 0;
-    this.master.connect(this.ctx.destination);
-    // colchón suave: dos tonos con 7.5 Hz de diferencia entre oído izquierdo y derecho
-    this.pad = this.ctx.createGain();
-    this.pad.gain.value = 0;
-    this.pad.connect(this.master);
-    for (const [f, p] of [[174, -1], [181.5, 1]]) {
-      const o = this.ctx.createOscillator();
-      o.type = 'sine'; o.frequency.value = f;
-      if (this.ctx.createStereoPanner) {
-        const pan = this.ctx.createStereoPanner(); pan.pan.value = p;
-        o.connect(pan); pan.connect(this.pad);
-      } else o.connect(this.pad);
-      o.start();
-    }
-  },
-  resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
-  setOn(v) {
-    this.on = v;
-    if (this.master) this.master.gain.setTargetAtTime(v ? 0.55 : 0, this.ctx.currentTime, 0.05);
-  },
-  padTo(v) { if (this.ctx) this.pad.gain.setTargetAtTime(v, this.ctx.currentTime, 0.6); },
-  now() { return this.ctx ? this.ctx.currentTime : performance.now() / 1000; },
-  start(a, b, dur) {
-    this.stopBeats();
-    this.ramp = { a, b, t0: this.now(), dur };
-    this.bpm = a; this.next = this.now() + 0.05; this.beatN = 0; this.running = true;
-    this.tick = setInterval(() => this.sched(), 40);
-  },
-  stopBeats() { this.running = false; clearInterval(this.tick); this.ramp = null; this.q.length = 0; },
-  curBpm() {
-    if (!this.ramp) return 0;
-    const r = this.ramp;
-    return lerp(r.a, r.b, clamp((this.now() - r.t0) / r.dur, 0, 1));
-  },
-  sched() {
-    if (!this.running) return;
-    const now = this.now();
-    if (this.next < now - 0.2) this.next = now;
-    while (this.next < now + 0.12) {
-      this.bpm = this.curBpm();
-      this.beat(this.next, this.beatN++);
-      this.next += 60 / Math.max(40, this.bpm);
-    }
-  },
-  beat(t, n) {
-    if (this.q.length < 64) this.q.push(t);
-    if (!this.ctx || !this.on) return;
-    const c = this.ctx, accent = n % 4 === 0;
-    const o = c.createOscillator(), g = c.createGain();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(accent ? 150 : 110, t);
-    o.frequency.exponentialRampToValueAtTime(48, t + 0.12);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(accent ? 0.9 : 0.6, t + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.22);
-    // tono isocrónico: sube de altura a medida que sube el pulso
-    const o2 = c.createOscillator(), g2 = c.createGain();
-    o2.type = 'sine';
-    o2.frequency.value = (accent ? 1.5 : 1) * 220 * (1 + (this.bpm - 60) / 150);
-    g2.gain.setValueAtTime(0.0001, t);
-    g2.gain.exponentialRampToValueAtTime(accent ? 0.16 : 0.09, t + 0.02);
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-    o2.connect(g2); g2.connect(this.master); o2.start(t); o2.stop(t + 0.18);
-  },
-  blip(f = 660, d = 0.12, v = 0.2, type = 'sine', delay = 0) {
-    if (!this.ctx || !this.on) return;
-    const c = this.ctx, t = c.currentTime + delay;
-    const o = c.createOscillator(), g = c.createGain();
-    o.type = type; o.frequency.setValueAtTime(f, t);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(v, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + d + 0.02);
-  },
-  chime() { [523, 659, 784, 1047].forEach((f, i) => this.blip(f, 0.35, 0.16, 'sine', i * 0.09)); }
-};
-
-/* ---------- ayuda (siempre disponible, antes de cargar Three.js) ---------- */
-const dlg = $('#help');
-$('#btnHelp').onclick = () => {
-  if (!dlg.open) dlg.showModal();
-  Voice.speak('Hablar con alguien ahora. Argentina: uno tres cinco. Estados Unidos: nueve ocho ocho. España: cero dos cuatro. Si estás en peligro inmediato, llamá a emergencias.');
-};
-dlg.addEventListener('close', () => Voice.stop());
-
-function setSound(v, persist = true) {
-  Snd.on = v; if (Snd.ctx) Snd.setOn(v);
-  const b = $('#btnSound');
-  b.setAttribute('aria-pressed', v); b.setAttribute('aria-label', v ? 'Sonido activado' : 'Sonido desactivado'); b.textContent = v ? '🔊' : '🔇';
-  if (persist) { store.sound = v; save(); }
-}
-function setVoice(v, persist = true) {
-  Voice.on = v; if (!v) Voice.stop();
-  const b = $('#btnVoice');
-  b.setAttribute('aria-pressed', v); b.setAttribute('aria-label', v ? 'Voz activada' : 'Voz desactivada'); b.textContent = v ? '🗣️' : '🤫';
-  if (persist) { store.voice = v; save(); }
-}
-$('#btnSound').onclick = () => { Snd.init(); Snd.resume(); setSound(!Snd.on); };
-$('#btnVoice').onclick = () => setVoice(!Voice.on);
-setSound(store.sound, false); setVoice(store.voice, false);
-
-function fatal(msg) { const f = $('#fatal'); f.textContent = msg + ' El botón de ayuda sigue funcionando.'; f.hidden = false; }
-
-/* =====================================================================
-   THREE.JS
-   ===================================================================== */
-let THREE;
-try {
-  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
-} catch (e) {
-  fatal('No se pudo cargar Three.js (hace falta conexión a internet). Recargá la página.');
-  throw e;
-}
-
-let renderer;
-try { renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true }); }
-catch (e) { fatal('Tu navegador no pudo iniciar WebGL.'); throw e; }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setClearColor(0x050508, 1);
-
-const CYAN = new THREE.Color(0x00f0ff), GREEN = new THREE.Color(0x39ff14), AMBER = new THREE.Color(0xffaa00);
-const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x050508, 0.02);
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
-const L = { w: 8, h: 5, camZ: 9, ring: 3.4, dotA: 5, dotB: 3.2 };
-
-/* túnel de partículas */
-const NP = 2200;
-const ppos = new Float32Array(NP * 3), pcol = new Float32Array(NP * 3), pspd = new Float32Array(NP);
-for (let i = 0; i < NP; i++) {
-  const a = Math.random() * Math.PI * 2, r = 3 + Math.pow(Math.random(), 0.7) * 14;
-  ppos[i * 3] = Math.cos(a) * r; ppos[i * 3 + 1] = Math.sin(a) * r; ppos[i * 3 + 2] = -Math.random() * 90;
-  const u = Math.random(), c = u < 0.6 ? CYAN : u < 0.85 ? GREEN : AMBER;
-  pcol[i * 3] = c.r; pcol[i * 3 + 1] = c.g; pcol[i * 3 + 2] = c.b;
-  pspd[i] = 0.7 + Math.random() * 0.6;
-}
-const pgeo = new THREE.BufferGeometry();
-pgeo.setAttribute('position', new THREE.BufferAttribute(ppos, 3));
-pgeo.setAttribute('color', new THREE.BufferAttribute(pcol, 3));
-const pts = new THREE.Points(pgeo, new THREE.PointsMaterial({ size: 0.14, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
-pts.frustumCulled = false;
-scene.add(pts);
-
-/* marcos wireframe del túnel */
-const FR = 14, SP = 7, frames = [];
-for (let i = 0; i < FR; i++) {
-  const p = [];
-  for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; p.push(new THREE.Vector3(Math.cos(a) * 5.5, Math.sin(a) * 5.5, 0)); }
-  const m = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(p),
-    new THREE.LineBasicMaterial({ color: [CYAN, GREEN, AMBER][i % 3], transparent: true, opacity: 0.32 }));
-  m.position.z = -i * SP; m.rotation.z = i * 0.35;
-  scene.add(m); frames.push(m);
-}
-
-/* núcleo / guía */
-const core = new THREE.Group();
-const wire = new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 1), new THREE.MeshBasicMaterial({ color: CYAN, wireframe: true, transparent: true, opacity: 0.9 }));
-const inner = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 0), new THREE.MeshBasicMaterial({ color: GREEN, wireframe: true, transparent: true, opacity: 0.8 }));
-const glow = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 16), new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.16, depthWrite: false }));
-const eyeMat = new THREE.MeshBasicMaterial({ color: AMBER });
-const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 12), eyeMat), eyeR = eyeL.clone();
-eyeL.position.set(-0.38, 0.22, 1.0); eyeR.position.set(0.38, 0.22, 1.0);
-const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.025, 8, 24, Math.PI), eyeMat);
-mouth.rotation.z = Math.PI; mouth.position.set(0, -0.12, 1.0);
-core.add(wire, inner, glow, eyeL, eyeR, mouth);
-core.position.set(0, 0, -40);
-scene.add(core);
-
-/* anillo temporizador */
-const bgRing = new THREE.Mesh(new THREE.RingGeometry(3.3, 3.35, 128), new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.14, side: THREE.DoubleSide }));
-const progRing = new THREE.Mesh(new THREE.RingGeometry(3.3, 3.5, 8), new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.95, side: THREE.DoubleSide }));
-bgRing.visible = progRing.visible = false;
-scene.add(bgRing, progRing);
-function setRing(p) {
-  progRing.geometry.dispose();
-  if (p <= 0.002) { progRing.visible = false; return; }
-  progRing.visible = true;
-  progRing.geometry = new THREE.RingGeometry(L.ring - 0.11, L.ring + 0.11, Math.max(8, Math.ceil(128 * p)), 1, Math.PI / 2 - 2 * Math.PI * p, 2 * Math.PI * p);
-  progRing.material.color.copy(CYAN).lerp(AMBER, 1 - p);
-}
-
-/* punto guía (seguimiento visual tipo EMDR) */
-const dot = new THREE.Mesh(new THREE.SphereGeometry(0.26, 24, 24), new THREE.MeshBasicMaterial({ color: GREEN }));
-dot.add(new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 24), new THREE.MeshBasicMaterial({ color: GREEN, transparent: true, opacity: 0.18, depthWrite: false })));
-dot.visible = false;
-scene.add(dot);
-
-/* layout responsivo */
-function layout() {
-  const W = innerWidth, H = innerHeight, asp = W / H;
-  renderer.setSize(W, H, false);
-  camera.aspect = asp;
-  L.camZ = Math.max(9, 7.6 / asp);
-  camera.position.set(0, 0, L.camZ); camera.lookAt(0, 0, 0); camera.updateProjectionMatrix();
-  L.h = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * L.camZ; L.w = L.h * asp;
-  L.ring = Math.min(3.5, L.w * 0.8, L.h * 0.55);
-  L.dotA = Math.min(L.w * 0.82, 7.5); L.dotB = Math.min(L.h * 0.6, 4.4);
-  pts.material.size = 0.14 * Math.max(1, L.camZ / 9);
-  bgRing.geometry.dispose(); bgRing.geometry = new THREE.RingGeometry(L.ring - 0.025, L.ring + 0.025, 128);
-}
-addEventListener('resize', layout);
-layout();
-
-/* =====================================================================
-   MINI-JUEGO 3D: atrapá nodos, esquivá bloques
-   ===================================================================== */
-const ptr = { x: 0, y: 0, touch: false };
-addEventListener('pointermove', e => {
-  ptr.x = (e.clientX / innerWidth) * 2 - 1; ptr.y = -((e.clientY / innerHeight) * 2 - 1); ptr.touch = e.pointerType === 'touch';
-  Game.mode = 'ptr';
-});
-addEventListener('pointerdown', e => {
-  ptr.x = (e.clientX / innerWidth) * 2 - 1; ptr.y = -((e.clientY / innerHeight) * 2 - 1); ptr.touch = e.pointerType === 'touch';
-  Game.mode = 'ptr';
-});
-const keys = {};
-addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (Game.on && e.key.startsWith('Arrow')) Game.mode = 'key'; });
-addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
-
-const nodeGeo = new THREE.OctahedronGeometry(0.42, 0), nodeMat = new THREE.MeshBasicMaterial({ color: GREEN });
-const blockGeo = new THREE.BoxGeometry(1, 1, 1), blockMat = new THREE.MeshBasicMaterial({ color: AMBER, transparent: true, opacity: 0.92 });
-const Game = {
-  on: false, items: [], t: 0, spawn: 0, score: 0, hits: 0, px: 0, py: 0, tx: 0, ty: 0, mode: 'ptr', lastHud: '',
-  group: new THREE.Group(), player: new THREE.Group(),
-  init() {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 12, 40), new THREE.MeshBasicMaterial({ color: CYAN }));
-    this.player.add(ring, new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), new THREE.MeshBasicMaterial({ color: CYAN })));
-    this.player.position.z = 0.3; this.player.visible = false;
-    this.group.visible = false;
-    scene.add(this.group, this.player);
-  },
-  start() {
-    this.on = true; this.items = []; this.t = 0; this.spawn = 0.6; this.score = 0; this.hits = 0;
-    this.px = this.py = this.tx = this.ty = 0; this.lastHud = '';
-    this.group.visible = true; this.player.visible = true;
-    this.hud();
-  },
-  stop() {
-    this.on = false;
-    for (const it of this.items) this.group.remove(it.m);
-    this.items = []; this.group.visible = false; this.player.visible = false;
-  },
-  hud() {
-    const s = `Nodos ${this.score}  ·  Golpes ${this.hits}`;
-    if (s !== this.lastHud) { this.lastHud = s; $('#gameHud').textContent = s; }
-  },
-  add() {
-    const type = Math.random() < 0.7 ? 'node' : 'block';
-    const m = new THREE.Mesh(type === 'node' ? nodeGeo : blockGeo, type === 'node' ? nodeMat : blockMat);
-    m.position.set((Math.random() * 2 - 1) * L.w * 0.9, (Math.random() * 2 - 1) * L.h * 0.8, -70);
-    this.group.add(m);
-    this.items.push({ m, type, r: 0.8 + Math.random() * 1.2, done: false, dead: false, prev: -70 });
-  },
-  update(dt) {
-    if (!this.on) return;
-    this.t += dt;
-    // jugador
-    if (this.mode === 'ptr') {
-      this.tx = clamp(ptr.x * L.w * 0.92, -L.w * 0.92, L.w * 0.92);
-      this.ty = clamp(ptr.y * L.h * 0.88 + (ptr.touch ? L.h * 0.12 : 0), -L.h * 0.88, L.h * 0.88);
-    } else {
-      const sp = 9;
-      this.tx = clamp(this.tx + ((keys['arrowright'] || keys['d'] ? 1 : 0) - (keys['arrowleft'] || keys['a'] ? 1 : 0)) * sp * dt, -L.w * 0.92, L.w * 0.92);
-      this.ty = clamp(this.ty + ((keys['arrowup'] || keys['w'] ? 1 : 0) - (keys['arrowdown'] || keys['s'] ? 1 : 0)) * sp * dt, -L.h * 0.88, L.h * 0.88);
-    }
-    const k = 1 - Math.exp(-dt * 14);
-    this.px += (this.tx - this.px) * k; this.py += (this.ty - this.py) * k;
-    this.player.position.x = this.px; this.player.position.y = this.py;
-    this.player.rotation.z += dt * 1.5;
-    // generación
-    this.spawn -= dt;
-    if (this.spawn <= 0) { this.spawn = lerp(0.55, 0.34, clamp(this.t / 30, 0, 1)); this.add(); }
-    // movimiento y colisiones (se evalúa al cruzar el plano del jugador)
-    const v = 19 + this.t * 0.2;
-    for (const it of this.items) {
-      it.prev = it.m.position.z;
-      it.m.position.z += v * dt;
-      it.m.rotation.x += dt * it.r; it.m.rotation.y += dt * it.r * 1.3;
-      if (!it.done && it.prev < 0 && it.m.position.z >= 0) {
-        it.done = true;
-        const d = Math.hypot(it.m.position.x - this.px, it.m.position.y - this.py);
-        if (it.type === 'node' && d < 0.95) {
-          this.score++; it.dead = true; Snd.blip(520 + Math.min(this.score, 20) * 25, 0.12, 0.18);
-        } else if (it.type === 'block' && d < 1.0) {
-          this.hits++; this.score = Math.max(0, this.score - 1); it.dead = true; Snd.blip(140, 0.18, 0.25, 'sawtooth');
-        }
-      }
-      if (it.m.position.z > L.camZ - 1) it.dead = true;
-    }
-    this.items = this.items.filter(it => { if (it.dead) this.group.remove(it.m); return !it.dead; });
-    this.hud();
-  }
-};
-Game.init();
-
-/* =====================================================================
-   ESTADO Y FLUJO
-   ===================================================================== */
-const S = {
-  phase: 'boot', cur: null, elapsed: 0, dur: 45, isFirst: false, breath: null,
-  lastSec: -1, lastRing: 0, coachStep: 0, lastId: null, lastCat: null, busy: false, skip: false
-};
-const tgt = { yf: 0, s: 0.8 };
-let coreZt = -10, speed = 3, speedT = 3, pulse = 0, breathK = 0, breathOn = false;
-let dotOn = false, dotT = 0, dotVis = 0;
-const isPaused = () => dlg.open || document.hidden;
-
-const PHASE_CFG = {
-  start: { yf: 0, s: 0.8, v: 2.5 }, intro: { yf: 0, s: 1, v: 5 }, select: { yf: 0.36, s: 0.62, v: 3 },
-  challenge: { yf: 0, s: 1, v: 7 }, reveal: { yf: 0, s: 1.1, v: 9 }, main: { yf: 0.2, s: 0.9, v: 4 }
-};
-function setPhase(p) {
-  S.phase = p; document.body.dataset.phase = p;
-  const c = PHASE_CFG[p]; if (!c) return;
-  tgt.yf = c.yf; tgt.s = c.s; speedT = c.v;
-}
-function showSection(id) { for (const s of document.querySelectorAll('.sec')) s.classList.toggle('on', s.id === id); }
-
-function showPhrase(text, ms) {
-  const w = $('#phraseWrap'); w.innerHTML = '';
-  const d = document.createElement('div');
-  d.className = 'phrase'; d.textContent = text; d.style.setProperty('--d', (ms / 1000) + 's');
-  w.appendChild(d); announce(text);
-}
-
-/* ----- intro ----- */
-const INTRO = [
-  ['Frená la cabeza.', 2600], ['Ahora manda el cuerpo.', 2800],
-  ['No importa qué te trajo hasta acá.', 3400], ['Vamos a cambiar tu química en 60 segundos.', 3800]
-];
-let skipRes; const skipP = new Promise(r => skipRes = r);
-$('#skipIntro').onclick = () => { S.skip = true; Voice.stop(); skipRes(); };
-async function say(t, ms) { showPhrase(t, ms); await Promise.race([Promise.all([sleep(ms), Voice.speak(t)]), skipP]); }
-async function runIntro() {
-  for (const [t, ms] of INTRO) { if (S.skip) break; await say(t, ms); }
-  $('#phraseWrap').innerHTML = '';
-}
-
-async function begin(silent) {
-  Snd.init(); Snd.resume();
-  if (silent) { setSound(false, false); setVoice(false, false); }
-  showSection('none'); setPhase('intro'); coreZt = 0;
-  Snd.padTo(0.05);
-  await runIntro();
-  goSelect();
-}
-$('#btnEnter').onclick = () => begin(false);
-$('#btnSilent').onclick = () => begin(true);
-
-/* ----- selector de movilidad ----- */
-function goSelect() {
-  setPhase('select'); showSection('select');
-  $('#selStatus').textContent = '';
-  Voice.speak('¿Cómo está tu cuerpo ahora? Elegí una opción.');
-  announce('¿Cómo está tu cuerpo ahora? Elegí una opción.');
-  const first = $('#select .mob'); if (first) first.focus({ preventScroll: true });
-}
-async function chooseMobility(m) {
-  if (S.busy || !FIRST[m]) return;
-  store.mobility = m; save();
-  Snd.resume();
-  if (store.total > 0) await nextExercise();
-  else runExercise(FIRST[m], true);
-}
-document.querySelectorAll('#select .mob').forEach(b => b.onclick = () => chooseMobility(b.dataset.mob));
-function parseMob(t) {
-  if (/(piso|suelo|acostad|m[ií]nim|cama|energ[ií]a)/.test(t)) return 'min';
-  if (/(silla|sentad|superior|brazo|tren)/.test(t)) return 'upper';
-  if (/(complet|todo|parad|movilidad)/.test(t)) return 'full';
-  return null;
-}
-$('#btnMic').onclick = () => {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const st = $('#selStatus');
-  if (!SR) { st.textContent = 'Tu navegador no soporta elegir con la voz. Tocá un botón.'; return; }
-  const r = new SR(); r.lang = 'es-AR'; r.interimResults = false; r.maxAlternatives = 3;
-  st.textContent = 'Escuchando… decí "completa", "silla" o "piso".';
-  r.onresult = e => {
-    const txt = Array.from(e.results[0]).map(a => a.transcript.toLowerCase()).join(' ');
-    const m = parseMob(txt);
-    if (m) chooseMobility(m); else st.textContent = 'No entendí. Probá de nuevo o tocá un botón.';
-  };
-  r.onerror = () => { st.textContent = 'No te escuché. Probá de nuevo o tocá un botón.'; };
-  try { Voice.stop(); r.start(); } catch (e) {}
-};
-
-/* ----- retos ----- */
-const chTime = $('#chTime'), chCue = $('#chCue');
-function runExercise(ex, isFirst = false) {
-  S.cur = ex; S.isFirst = isFirst; S.elapsed = 0; S.dur = ex.dur; S.lastSec = -1; S.coachStep = 0; S.lastRing = 0;
-  S.lastId = ex.id; S.lastCat = ex.cat;
-  setPhase('challenge'); showSection('challenge');
-  $('#chTag').textContent = (isFirst ? 'RETO 1 · ARRANCÁ' : (CATS[ex.cat] || '').toUpperCase());
-  $('#chTitle').textContent = ex.title;
-  $('#chSay').textContent = ex.say;
-  $('#chWarn').textContent = ex.warn || '';
-  chCue.textContent = ''; chTime.textContent = Math.ceil(ex.dur);
-  const isGame = ex.type === 'game';
-  $('#gameHud').hidden = !isGame;
-  // audio
-  const bpm = ex.breath ? null : (isGame ? [80, 112] : (ex.bpm || BPM[ex.cat] || [60, 90]));
-  if (bpm) { Snd.padTo(0.03); Snd.start(bpm[0], bpm[1], ex.dur); }
-  else { Snd.stopBeats(); Snd.padTo(0.07); }
-  // visuales
-  dotOn = !ex.breath && !isGame && !!(ex.dot || isFirst);
-  dotT = 0;
-  S.breath = ex.breath ? { p: ex.breath, last: -1 } : null;
-  breathOn = !!ex.breath;
-  bgRing.visible = true; setRing(1);
-  if (isGame) { Game.start(); tgt.yf = 0.62; tgt.s = 0.45; } else Game.stop();
-  Voice.speak(`${ex.title}. ${ex.say}`);
-  announce(`${ex.title}. ${ex.say}`);
-}
-
-function updateBreath() {
-  const [i, h1, o, h2] = S.breath.p, T = i + h1 + o + h2;
-  const t = S.elapsed % T;
-  let phase, k;
-  if (t < i) { phase = 0; k = t / i; }
-  else if (t < i + h1) { phase = 1; k = 1; }
-  else if (t < i + h1 + o) { phase = 2; k = 1 - (t - i - h1) / o; }
-  else { phase = 3; k = 0; }
-  breathK = k * k * (3 - 2 * k);
-  if (phase !== S.breath.last) {
-    S.breath.last = phase;
-    if (i < 1.5) { chCue.textContent = 'RÁPIDO Y CORTO'; }
-    else {
-      chCue.textContent = ['INHALÁ', 'SOSTENÉ', 'EXHALÁ', 'QUEDATE VACÍO'][phase];
-      Voice.speak(['Inhalá', 'Sostené', 'Exhalá', 'Quedate vacío'][phase]);
-    }
+    if(filling){const i=s-12;
+      if(tipo==='Toms'){tono(300-50*i,160-25*i,t,.7,.25);if(i>1)tono(250-50*i,110,t+d/2,.6,.25)}
+      else if(tipo==='Redoble'){hit(1,t,.4+i*.2);if(i>1)hit(1,t+d/2,.5+i*.15)}
+      else if(tipo==='Trap')for(let j=0,r=i>1?3:2;j<r;j++)hit(3,t+d*j/r,1);
+      else for(let j=0;j<2;j++)synth(6,nota(5,i*2+j),t+d*j/2,d*.4,.1);
+      if(s===15){filling=false;ruido(t+d,.25,1.4,'highpass',6000)}}
+    setTimeout(()=>document.querySelectorAll('.s').forEach(b=>b.classList.toggle('now',+b.dataset.s===s)),Math.max(0,(t-ac.currentTime)*1000));
+    next+=d;step=(s+1)%16;
   }
 }
-
-function updateChallenge(dt) {
-  const ex = S.cur;
-  S.elapsed += dt;
-  const rem = Math.max(0, S.dur - S.elapsed);
-  const sec = Math.ceil(rem);
-  if (sec !== S.lastSec) {
-    S.lastSec = sec; chTime.textContent = sec;
-    if (sec > 0 && sec <= 3 && !ex.breath) Snd.blip(880, 0.08, 0.15);
-  }
-  const nowMs = performance.now();
-  if (nowMs - S.lastRing > 70) { S.lastRing = nowMs; setRing(rem / S.dur); }
-  if (S.breath) updateBreath();
-  if (ex.type === 'game') Game.update(dt);
-  const r = S.elapsed / S.dur;
-  if (!S.breath) {
-    if (S.coachStep === 0 && r > 0.45) {
-      S.coachStep = 1; const t = ex.coach || rnd(COACH_MID); chCue.textContent = t;
-      if (ex.type !== 'game') Voice.speak(t);
-    } else if (S.coachStep === 1 && r > 0.75) {
-      S.coachStep = 2; const t = rnd(COACH_LATE); chCue.textContent = t;
-      if (ex.type !== 'game') Voice.speak(t);
-    }
-  }
-  if (rem <= 0) finishExercise(true);
+function azar(k){
+  const p=Math.random;
+  if(k<4)pat[k]=pat[k].map((_,i)=>+[i%4===0||p()<.08,i%8===4||p()<.07,i===12||p()<.08,i%2===0||p()<.35][k]);
+  else if(k===4)pat[4]=pat[4].map((_,i)=>i===0||p()<.55?rnd([1,1,1,5,8]):0);
+  else if(k===5){pat[5]=pat[5].map((_,i)=>+(i===0||(p()<.15&&i%4===2)));prog=[0,rnd([2,3,5]),rnd([3,5,6]),rnd([4,6])]}
+  else{const m=Array.from({length:8},()=>p()<.6?rnd([1,3,5,3,4,7,8]):0);pat[6]=pat[6].map((_,i)=>i>11&&p()<.4?rnd([0,2,6,8]):m[i%8])}
 }
-
-function endChallengeVisuals() {
-  const wasGame = S.cur && S.cur.type === 'game';
-  Game.stop();
-  dotOn = false; breathOn = false; S.breath = null;
-  Snd.stopBeats(); Snd.padTo(0.04);
-  bgRing.visible = false; progRing.visible = false;
-  return wasGame;
+function draw(){
+  $('grid').innerHTML='';
+  N.forEach((n,k)=>{
+    const r=document.createElement('div');r.className='r';
+    const B=(txt,cls,fn,lab)=>{const b=document.createElement('button');b.textContent=txt;b.className=cls;b.onclick=fn;if(lab)b.setAttribute('aria-label',lab);r.append(b);return b};
+    B(n,on[k]?'on':'',()=>{on[k]=!on[k];draw()});
+    B('🎲','',()=>{azar(k);draw()},'Azar '+n);
+    const i=document.createElement('input');i.type='range';i.max=100;i.value=vol[k];i.oninput=()=>vol[k]=+i.value;i.setAttribute('aria-label','Volumen '+n);r.append(i);
+    const nums=k===4||k===6;
+    pat[k].forEach((x,s)=>B(nums&&x?x:'','s'+(x?' v':''),()=>{pat[k][s]=nums?(x+1)%9:+!x;draw()},n+' paso '+(s+1)).dataset.s=s);
+    $('grid').append(r);
+  });
 }
-
-function finishExercise(completed) {
-  const ex = S.cur;
-  const score = Game.score;
-  const wasGame = endChallengeVisuals();
-  if (completed) { registerCompletion(ex); Snd.chime(); }
-  let msg;
-  if (!completed) msg = 'Está bien parar. Cuando quieras, seguimos.';
-  else if (store.total === 1) msg = 'DESBLOQUEASTE LA MÁQUINA';
-  else if (wasGame) msg = `Atrapaste ${score} nodos.`;
-  else msg = 'Listo. Eso fue tuyo.';
-  showMain(completed, msg);
-  Voice.speak(completed ? (store.total === 1 ? 'Desbloqueaste la máquina. Cuando quieras, pedí otro reto.' : msg) : msg);
+function cargar(name){
+  const e=EST[name];let cj,bj,a,m;
+  [,esc,cj,bj,a,m]=e;$('bpm').value=e[0];$('caja').value=cj;snd=[bj,a,m];$('snd').selectedIndex=m;
+  for(let k=0;k<4;k++)pat[k]=Array.from({length:16},(_,i)=>+(e[6+k][i]==='x'));
+  pat[4]=[...e[10]].map(c=>+c||0);pat[5]=pat[5].map((_,i)=>+(i===0));prog=[...e[11]];azar(6);
+  on=N.map((_,i)=>i===0);draw();
 }
+Object.keys(EST).forEach(n=>$('est').add(new Option(n)));
+Object.keys(CAJ).forEach(n=>$('caja').add(new Option(n)));
+Object.keys(SON).forEach(n=>$('snd').add(new Option(n)));
+$('est').onchange=e=>cargar(e.target.value);
+$('play').onclick=()=>{init();if(timer){clearInterval(timer);timer=0}else{step=0;bar=0;filling=false;next=ac.currentTime+.05;timer=setInterval(tick,25)}$('play').textContent=timer?'Frenar':'Tocar';$('play').classList.toggle('on',!!timer)};
+$('all').onclick=()=>{N.forEach((_,k)=>azar(k));root=Math.random()*12|0;draw()};
+$('sum').onclick=()=>{sumar=!sumar;$('sum').classList.toggle('on',sumar)};
+$('fy').onclick=()=>ya=true;
+$('save').onclick=()=>{try{localStorage.setItem('shaka',JSON.stringify({pat,on,vol,prog,esc,snd,root,bpm:$('bpm').value,caja:$('caja').value}));say('Guardado.')}catch(e){say('No se pudo guardar.')}};
+$('load').onclick=()=>{try{const m=JSON.parse(localStorage.getItem('shaka'));({pat,on,vol,prog,esc,snd,root}=m);$('bpm').value=m.bpm;$('caja').value=m.caja;draw();say('Cargado.')}catch(e){say('No hay nada guardado.')}};
 
-/* ----- máquina principal ----- */
-function renderStats() {
-  const d = store.streak === 1 ? 'día' : 'días';
-  $('#mainStats').textContent = `Racha: ${store.streak} ${d} · Retos completados: ${store.total}`;
-  $('#btnMode').textContent = `Modo: ${MOB_NAMES[store.mobility || 'full']} · cambiar`;
-}
-function showMain(completed, msg) {
-  setPhase('main'); showSection('main');
-  $('#mainMsg').textContent = msg; announce(msg);
-  renderStats();
-  $('#energyBox').hidden = !completed;
-  document.querySelectorAll('#energyRow .btn').forEach(b => b.classList.remove('sel'));
-  $('#bigBtn').focus({ preventScroll: true });
-}
-const eRow = $('#energyRow');
-for (let n = 1; n <= 5; n++) {
-  const b = document.createElement('button');
-  b.className = 'btn alt'; b.textContent = n; b.setAttribute('aria-label', `Energía ${n} de 5`);
-  b.onclick = () => {
-    store.energy.push({ d: dayStr(), v: n, t: Date.now() });
-    if (store.energy.length > 60) store.energy = store.energy.slice(-60);
-    save();
-    eRow.querySelectorAll('.btn').forEach(x => x.classList.remove('sel')); b.classList.add('sel');
-  };
-  eRow.appendChild(b);
-}
-$('#btnMode').onclick = () => goSelect();
-
-function pickNext() {
-  const m = store.mobility || 'full';
-  let pool = EXERCISES.filter(e => (e.mob || ALL).includes(m));
-  if (!pool.length) pool = EXERCISES;
-  let p2 = pool.filter(e => e.id !== S.lastId && e.cat !== S.lastCat);
-  if (p2.length < 3) p2 = pool.filter(e => e.id !== S.lastId);
-  if (!p2.length) p2 = pool;
-  return { ex: rnd(p2), pool };
-}
-async function reveal(ex, pool) {
-  showSection('none'); setPhase('reveal');
-  const w = $('#phraseWrap'); w.innerHTML = '';
-  const d = document.createElement('div'); d.className = 'slot'; w.appendChild(d);
-  if (!REDUCED) for (let i = 0; i < 3; i++) { d.textContent = rnd(pool).title; await sleep(260); }
-  d.innerHTML = '';
-  const sm = document.createElement('small'); sm.textContent = (CATS[ex.cat] || '').toUpperCase();
-  d.appendChild(sm); d.appendChild(document.createTextNode(ex.title));
-  Snd.blip(740, 0.15, 0.2);
-  await sleep(REDUCED ? 500 : 900);
-  w.innerHTML = '';
-}
-async function nextExercise() {
-  if (S.busy) return;
-  S.busy = true;
-  try {
-    const { ex, pool } = pickNext();
-    if (!ex) return;
-    Snd.resume();
-    await reveal(ex, pool);
-    runExercise(ex);
-  } finally { S.busy = false; }
-}
-$('#bigBtn').onclick = () => nextExercise();
-
-/* botón magnético */
-const big = $('#bigBtn');
-addEventListener('pointermove', e => {
-  if (S.phase !== 'main' || REDUCED) return;
-  const r = big.getBoundingClientRect();
-  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-  const dx = e.clientX - cx, dy = e.clientY - cy, d = Math.hypot(dx, dy);
-  if (d < 260) big.style.transform = `translate(${clamp(dx * 0.1, -14, 14)}px,${clamp(dy * 0.1, -10, 10)}px)`;
-  else big.style.transform = '';
-});
-
-/* parar / saltar */
-function stopExercise() {
-  if (S.phase !== 'challenge') return;
-  endChallengeVisuals();
-  Voice.speak('Está bien parar. Cuando quieras, seguimos.');
-  if (store.total > 0) showMain(false, 'Está bien parar. Cuando quieras, seguimos.'); else goSelect();
-}
-$('#btnStop').onclick = stopExercise;
-$('#btnSkip').onclick = () => { if (S.phase === 'challenge') { endChallengeVisuals(); nextExercise(); } };
-addEventListener('keydown', e => {
-  if (dlg.open) return;
-  if (e.key === 'Escape') stopExercise();
-  if (S.phase === 'select' && ['1', '2', '3'].includes(e.key)) chooseMobility(ALL[+e.key - 1]);
-});
-document.addEventListener('visibilitychange', () => { if (document.hidden) Voice.stop(); });
-
-/* =====================================================================
-   BUCLE DE RENDER
-   ===================================================================== */
-let lastTs = performance.now(), time = 0;
-function frame(ts) {
-  requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016); lastTs = ts; time += dt;
-
-  // pulsos del audio → visuales
-  while (Snd.q.length && Snd.q[0] <= Snd.now()) { Snd.q.shift(); pulse = 1; }
-  pulse = Math.max(0, pulse - dt * 4.5);
-
-  if (S.phase === 'challenge' && !isPaused()) updateChallenge(dt);
-
-  // velocidad del túnel (sube con el pulso)
-  let vT = speedT;
-  if (S.phase === 'challenge') vT = breathOn ? 1.8 : (S.cur && S.cur.type === 'game' ? 11 : 5 + (Snd.bpm - 60) * 0.22);
-  if (REDUCED) vT *= 0.45;
-  speed += (vT - speed) * (1 - Math.exp(-dt * 2));
-
-  // partículas
-  const zmax = L.camZ - 0.5, span = zmax + 90;
-  for (let i = 0; i < NP; i++) {
-    let z = ppos[i * 3 + 2] + speed * pspd[i] * dt;
-    if (z > zmax) z -= span;
-    ppos[i * 3 + 2] = z;
-  }
-  pgeo.attributes.position.needsUpdate = true;
-  pts.rotation.z += dt * 0.05 * (1 + pulse);
-
-  // marcos
-  for (const f of frames) {
-    f.position.z += speed * dt;
-    if (f.position.z > zmax) f.position.z -= FR * SP;
-    f.rotation.z += dt * 0.1;
-  }
-
-  // núcleo
-  const k = 1 - Math.exp(-dt * 3);
-  core.position.y += (tgt.yf * L.h - core.position.y) * k;
-  core.position.z += (coreZt - core.position.z) * (1 - Math.exp(-dt * 1.1));
-  const sT = tgt.s * (breathOn ? (0.7 + 0.8 * breathK) : (1 + pulse * 0.09));
-  core.scale.setScalar(lerp(core.scale.x, sT, 1 - Math.exp(-dt * (breathOn ? 4 : 10))));
-  core.rotation.y += (ptr.x * 0.6 - core.rotation.y) * k * 0.6;
-  core.rotation.x += (-ptr.y * 0.45 - core.rotation.x) * k * 0.6;
-  wire.rotation.y += dt * 0.3; wire.rotation.x += dt * 0.12;
-  inner.rotation.y -= dt * 0.5; inner.rotation.z += dt * 0.3;
-  glow.material.opacity = 0.14 + 0.2 * pulse + (breathOn ? 0.12 * breathK : 0);
-  const blink = (time % 4.2) < 0.12 ? 0.1 : 1;
-  eyeL.scale.y = eyeR.scale.y = blink;
-
-  // punto guía
-  dotVis += ((dotOn ? 1 : 0) - dotVis) * (1 - Math.exp(-dt * 5));
-  dot.visible = dotVis > 0.02;
-  if (dot.visible) {
-    dot.scale.setScalar(dotVis);
-    if (dotOn && !isPaused()) dotT += dt * (REDUCED ? 0.6 : 1);
-    const bAmp = L.dotB * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(dotT * 0.17)));
-    dot.position.set(L.dotA * Math.sin(dotT * 0.9), bAmp * Math.sin(dotT * 1.35 + 1.1), 0.8);
-  }
-
-  renderer.render(scene, camera);
-}
-
-setPhase('start');
-$('#btnEnter').focus({ preventScroll: true });
-requestAnimationFrame(frame);
-</script>
-</body>
-</html>
+// teclado en pantalla, PC y MIDI
+const vivas={},press=(id,m,v=.2)=>{init();release(id);vivas[id]=synth($('snd').selectedIndex,m,ac.currentTime,0,v)},release=id=>{if(vivas[id]){vivas[id]();delete vivas[id]}};
+const TECLAS='asdfghjklñ';
+[...TECLAS].forEach((k,i)=>{const b=document.createElement('button');b.textContent=k.toUpperCase();
+  b.onpointerdown=()=>press(k,nota(oct+1,i));b.onpointerup=b.onpointerleave=b.onpointercancel=()=>release(k);$('keys').append(b)});
+addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||/SELECT|INPUT/.test(e.target.tagName))return;
+  const k=e.key.toLowerCase(),i=TECLAS.indexOf(k);
+  if(i>=0)press(k,nota(oct+1,i));else if(k==='z'){oct=Math.max(2,oct-1);say('Octava '+oct)}else if(k==='x'){oct=Math.min(6,oct+1);say('Octava '+oct)}});
+addEventListener('keyup',e=>release(e.key.toLowerCase()));
+$('midi').onclick=async()=>{
+  init();if(!navigator.requestMIDIAccess)return say('Usá Chrome o Edge en la compu para MIDI.');
+  try{const a=await navigator.requestMIDIAccess(),hook=()=>{const ins=[...a.inputs.values()];
+    ins.forEach(p=>p.onmidimessage=({data:[s,n,v]})=>{const t=s&240;if(t===144&&v)press('m'+n,n,.08+v/127*.2);else if(t===128||t===144)release('m'+n);else if(t===176&&n===1){$('cut').value=300+v/127*11700;mix()}});
+    say(ins.length?'Conectado: '+ins.map(p=>p.name).join(', '):'No veo el teclado. Revisá el USB.')};
+    a.onstatechange=hook;hook()}catch(e){say('El navegador bloqueó el MIDI.')}
+};
+// visor outrun
+const x=$('cv').getContext('2d'),data=new Uint8Array(64);let off=0;
+(function vis(){
+  if(an)an.getByteFrequencyData(data);
+  x.clearRect(0,0,960,170);
+  const g=x.createLinearGradient(0,10,0,110);g.addColorStop(0,'#ffe600');g.addColorStop(1,'#ff2bd6');
+  x.fillStyle=g;x.beginPath();x.arc(480,110,85+data[2]/16,Math.PI,0);x.fill();
+  x.fillStyle='#0c0418';for(let y=60;y<110;y+=11)x.fillRect(360,y,240,(y-50)/14);
+  x.fillStyle='#00e5ff';data.forEach((v,i)=>{const h=v/3;x.fillRect(i<32?i*11:960-(i-31)*11,110-h,8,h)});
+  x.strokeStyle='#ff2bd6';x.beginPath();
+  for(let i=-12;i<=12;i++){x.moveTo(480+i*14,110);x.lineTo(480+i*110,170)}
+  if(timer)off=(off+.012)%1;
+  for(let i=0;i<6;i++){const y=110+((i+off)/6)**2*60;x.moveTo(0,y);x.lineTo(960,y)}
+  x.stroke();requestAnimationFrame(vis);
+})();
+cargar('Darksynth');
+</script></body></html>
